@@ -1,0 +1,22 @@
+# Run Caddy on the host. Replace mini.example.org with your own domain.
+mini.example.org {
+    @assets path /mini /mini/ /_next/static/*
+    @telegram {
+        path /api/data /api/profile /api/invites /api/invites/* /api/telegram/link
+        header X-Telegram-Init-Data *
+    }
+    handle @assets {
+        reverse_proxy 127.0.0.1:3080
+    }
+    handle @telegram {
+        reverse_proxy 127.0.0.1:3080 {
+            header_up -Cookie
+            header_up -X-Bot-Secret
+            header_up -X-Telegram-Id
+            header_up -X-Middleware-Subrequest
+        }
+    }
+    handle {
+        respond 404
+    }
+}

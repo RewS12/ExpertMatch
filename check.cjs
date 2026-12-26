@@ -1,0 +1,60 @@
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+const users=require('./demo.json')
+const url='http://127.0.0.1:3080'
+;(async()=>{
+const b=await chromium.launch({channel:'chrome'})
+try{
+async function login(role){
+ const p=await b.newPage({viewport:{width:1280,height:850}})
+ p.setDefaultTimeout(7000)
+ p.on('pageerror',e=>console.log(e.message))
+ await p.goto(url)
+ await p.waitForSelector('.card')
+ if(role==='startup')await p.screenshot({path:'screen.png'})
+ await p.click('.add')
+ const email=role+'@example.org'
+ await p.fill('[name=email]',email)
+ await p.fill('[name=password]',users[email])
+ await p.click('.dialog .red')
+ await p.getByText(email,{exact:true}).waitFor()
+ console.log(role,'ok')
+ return p
+}
+let s=await login('startup'),e=await login('expert'),a=await login('admin')
+const api=async(p,path,data,method='POST')=>p.request.fetch(url+'/api/'+path,{method,headers:{'X-ExpertMatch':'1'},data})
+for(let q of ['Запустить пилот на заводе','Проверить точность модели','Как получить деньги от инвестора','Хочу поговорить с потенциальными покупателями']){
+const d=await (await s.request.get(url+'/api/data?free=true&q='+encodeURIComponent(q))).json()
+console.log(q,d.rows.slice(0,2).map(x=>[x.name,x.similarity]))
+}
+await s.click('.brand')
+await s.click('.examples button')
+await s.waitForSelector('.hit')
+await s.locator('.card').first().click()
+await s.fill('[name=task]','Проверить пилот · '+Date.now())
+await s.click('.dialog .red')
+await s.locator('article').first().waitFor()
+const i=(await (await s.request.get(url+'/api/data')).json()).invites[0]
+assert.equal(i.name,'Анна Ветрова')
+assert.equal(i.contact,null)
+assert.equal((await api(s,'invites/'+i.id,{status:'accepted'},'PATCH')).status(),403)
+assert.equal((await api(e,'moderate/1/approved',{})).status(),403)
+await e.getByText('Обновить ↻').click()
+await e.locator('article').filter({hasText:i.task}).getByText('Принять').click()
+await e.locator('article').filter({hasText:i.task}).getByText(/Контакт/).waitFor()
+await s.getByText('Обновить ↻').click()
+await s.locator('article').filter({hasText:i.task}).getByText('Завершить встречу').click()
+await s.fill('textarea','Согласовали критерии приёмки')
+await s.click('.dialog .red')
+await s.locator('article').filter({hasText:i.task}).getByText(/Итог/).waitFor()
+console.log('invite OK')
+await a.screenshot({path:'admin.png'})
+await s.setViewportSize({width:390,height:844})
+await s.goto(url)
+await s.waitForSelector('.card')
+await s.screenshot({path:'mobile.png'})
+await a.goto(url+'/pitch',{waitUntil:'networkidle'})
+await a.pdf({path:'ExpertMatch.pdf',preferCSSPageSize:true,printBackground:true,pageRanges:'1-9'})
+console.log('OK')
+}finally{await b.close()}
+})()

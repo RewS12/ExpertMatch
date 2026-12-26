@@ -1,0 +1,30 @@
+const {request}=require('playwright')
+const assert=require('node:assert/strict')
+const users=require('./demo.json')
+;(async()=>{
+ const make=()=>request.newContext({baseURL:'http://127.0.0.1:3080',extraHTTPHeaders:{'X-ExpertMatch':'1'}})
+ const post=async(c,url,data={})=>{const r=await c.post('/api/'+url,{data});assert.equal(r.status(),200,await r.text())}
+ const data=async c=>(await c.get('/api/data')).json()
+ const a=await make(),e=await make(),s=await make()
+ const name='Тест модерации'
+ const creds=()=>({email:require('crypto').randomUUID()+'@example.org',password:require('crypto').randomUUID(),name})
+ await post(a,'auth',{email:'admin@example.org',password:users['admin@example.org']})
+ await post(e,'auth',{...creds(),kind:'expert'})
+ await post(s,'auth',{...creds(),kind:'startup'})
+ assert.equal((await data(s)).invites.length,0)
+ const p={name,bio:'Автоматизация производства',role:'Инженер',contact:'qa@example.org',tags:['Пилоты']}
+ await post(e,'profile',p)
+ const profile=(await data(e)).profiles[0]
+ assert.equal(profile.state,'pending')
+ const visible=async()=>!!(await data(s)).rows.find(x=>x.id===profile.id)
+ assert(!await visible())
+ await post(a,'moderate/'+profile.id+'/approved')
+ assert(await visible())
+ await post(e,'profile',{...p,busy:true})
+ assert.equal((await data(e)).profiles[0].state,'approved')
+ await post(a,'moderate/'+profile.id+'/hidden')
+ assert(!await visible())
+ await post(s,'logout')
+ assert.equal((await data(s)).user,null)
+ console.log('Registration, privacy, moderation, availability, logout OK')
+})()
